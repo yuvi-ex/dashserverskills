@@ -89,6 +89,26 @@ The agent runs the pipeline and deploys it. See `DEPLOY.md` for the deploy steps
 
 Full list in `CHANGES.md`.
 
+## Troubleshooting
+
+**"Model unavailable — the anthropic package is not installed…"**
+
+The Ask panel runs inside dash-server's own Python. A Starter Kit reinstall or
+update rebuilds that Python and removes the `anthropic` package. Redeploying
+does not bring it back, because dash-server still thinks it is installed.
+
+- Dashboards built with the current version repair this themselves on the next
+  question. Reload the page first: an error shown before the repair stays on
+  screen until you ask again.
+- To check and fix it by hand (it only adds that one package):
+
+      python ~/.claude/skills/persona-metrics/repair_ask_runtime.py
+
+  `preflight.py` runs the same check. Dashboards built before 16 Nov 2026 also
+  need `exakit stop && exakit start` afterwards.
+
+Details are in `DEPLOY.md` under "Keeping the Ask panel working".
+
 ---
 
 ## Files
@@ -98,6 +118,7 @@ get.sh / get.ps1           installer for each platform
 install.py                 installs the skill + key + checks everything
 preflight.py                verifies your setup is ready
 setup_llm_key.py           stores your Anthropic key safely
+repair_ask_runtime.py      checks/repairs the Ask panel's anthropic package
 SKILL.md                   the procedure the agent follows
 DEPLOY.md                  setup and deploy instructions — read this first
 CHANGES.md                 known limits and fix history
