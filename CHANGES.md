@@ -1,3 +1,26 @@
+# Ask panel: "anthropic package is not installed" after a kit reinstall
+
+Seen in a live demo on 2026-11-16. The package was missing from dash-server's
+Python even though requirements.txt listed it. There were three causes, and the
+old error message pointed at none of them:
+
+1. **`build_dashboard.py` pinned `pyexasol>=2.2.2,<3.0`.** dash-server refuses
+   requirements that exclude a version it already runs on (it has 3.0.1). The
+   whole dependency install failed, so `anthropic` was never installed on the
+   current kit. requirements.txt now holds only `anthropic>=0.40`.
+2. **A kit reinstall recreates `dash-server-venv`.** That silently drops
+   `anthropic`, and dash-server's dependency cache keeps answering `cached`, so a
+   plain redeploy cannot restore it.
+3. **`except ImportError` reported every failure as "not installed".** That
+   included a broken half-install.
+
+Fixes: `llm_sql.py` now repairs itself. It runs `ensurepip` if pip is missing,
+does a pinned `pip install` with the running interpreter, calls
+`invalidate_caches`, and retries without a restart. It warms up in the
+background when the app loads and reports the real error plus the exact
+command if the repair fails. New `repair_ask_runtime.py` does the same from
+outside, and `preflight.py`/`install.py` run it.
+
 # Batched queries, and one implementation for every platform
 
 Two problems, both measured rather than assumed.

@@ -167,7 +167,33 @@ def main() -> int:
         warn("no model key: Ask-the-data falls back to keyword matching",
              f"copy the key, then: {setup} --clipboard")
 
-    # 6. Python itself. Already proven by running, so report the version that
+    # 6. the package the Ask panel imports, in dash-server's OWN interpreter.
+    #    A kit reinstall/update rebuilds that environment and drops it, while
+    #    every health probe keeps passing -- so check it, and repair it here
+    #    (pinned: it only adds a package) unless --check-only was given.
+    sys.path.insert(0, str(HERE))
+    import repair_ask_runtime as ask_rt
+    py = ask_rt.server_python()
+    if py is None:
+        warn("dash-server's Python environment not found; cannot verify Ask",
+             "EXAKIT_MARKETPLACE_ADDONS=dash-server exakit marketplace")
+    else:
+        ok, detail = ask_rt.check(py)
+        if ok:
+            pass_(f"Ask panel can load anthropic {detail} in dash-server's Python")
+        elif "--check-only" in sys.argv:
+            fail(f"dash-server's Python cannot import anthropic ({detail}); "
+                 "the Ask panel will say 'Model unavailable'",
+                 f"{sys.executable} {HERE / 'repair_ask_runtime.py'}")
+        else:
+            ok, detail = ask_rt.repair(py)
+            if ok:
+                pass_(f"Ask panel package was missing -- REPAIRED (anthropic {detail})")
+            else:
+                fail(f"dash-server's Python cannot import anthropic and the "
+                     f"repair failed ({detail})", ask_rt.manual_fix(py))
+
+    # 7. Python itself. Already proven by running, so report the version that
     #    will actually run the pipeline rather than probing for "python3",
     #    which on Windows can resolve to the Microsoft Store stub.
     if sys.version_info >= (3, 9):

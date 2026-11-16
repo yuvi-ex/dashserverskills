@@ -409,9 +409,102 @@ Every candidate query, whoever wrote it, must survive the guard below before it
 reaches the database. The database user is read-only, which is the floor; the
 guard is what stops expensive, sprawling or off-schema queries above it.
 """
-import os, re, stat
+import importlib, os, re, stat, subprocess, sys, tempfile, threading, time
+from importlib import metadata as _metadata
 
 MODEL = "claude-opus-5"
+
+# ------------------------------------------------------------ self-healing import
+# The anthropic package lives in dash-server's Python environment, and that
+# environment is NOT stable: a starter-kit reinstall or update recreates it from
+# scratch and silently drops every package an app added. dash-server's own
+# dependency cache still says "installed" afterwards, so a redeploy with the same
+# requirements.txt does not put it back either. Rather than show a dead Ask panel
+# until someone notices, the app repairs its own environment: it reinstalls the
+# package with the interpreter it is running under, pinned so nothing the server
+# already runs on can change, and retries the import without a restart.
+ANTHROPIC_SPEC = "anthropic>=0.40"
+_REPAIR_LOCK = threading.Lock()
+_REPAIR = {"at": 0.0, "error": None}
+_RETRY_AFTER = 300  # seconds between repair attempts after a failed one
+
+
+def _import_anthropic():
+    """(module, error). Never raises; clears a half-imported package."""
+    try:
+        importlib.invalidate_caches()  # a package installed after start-up
+        import anthropic
+        return anthropic, None
+    except Exception as exc:  # ImportError, or a broken half-install
+        for name in [n for n in sys.modules
+                     if n == "anthropic" or n.startswith("anthropic.")]:
+            sys.modules.pop(name, None)
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+def _tail(proc):
+    lines = (proc.stderr or proc.stdout or "").strip().splitlines()
+    return lines[-1] if lines else f"exit code {proc.returncode}"
+
+
+def _reinstall_anthropic():
+    """Install ANTHROPIC_SPEC into this interpreter. None on success, else why not."""
+    def py(*args, timeout=240):
+        return subprocess.run([sys.executable, "-m", *args], capture_output=True,
+                              text=True, timeout=timeout)
+    try:
+        if py("pip", "--version", timeout=60).returncode != 0:
+            # The kit's dash-server venv has been seen without pip at all.
+            proc = py("ensurepip", "--default-pip", timeout=240)
+            if proc.returncode != 0:
+                return f"pip is missing and ensurepip failed ({_tail(proc)})"
+        # Pin everything already installed, so the install can only ADD
+        # packages: upgrading one the server runs on could take it down.
+        pins = sorted({f"{d.metadata['Name']}=={d.version}"
+                       for d in _metadata.distributions()
+                       if d.metadata["Name"]
+                       and d.metadata["Name"].lower() != "anthropic"})
+        fd, constraints = tempfile.mkstemp(prefix="ask-constraints-", suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(os.linesep.join(pins) + os.linesep)
+        try:
+            proc = py("pip", "install", "--quiet", "--disable-pip-version-check",
+                      "-c", constraints, ANTHROPIC_SPEC)
+            if proc.returncode != 0:
+                # Pinned resolution can fail when anthropic needs a newer shared
+                # dependency; say so instead of forcing an upgrade.
+                return f"pip install failed ({_tail(proc)})"
+        finally:
+            try:
+                os.remove(constraints)
+            except OSError:
+                pass
+        return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"{type(exc).__name__}: {exc}"
+
+
+def load_anthropic():
+    """(module, error). Repairs a missing package once, then explains exactly."""
+    module, error = _import_anthropic()
+    if module:
+        return module, None
+    with _REPAIR_LOCK:
+        module, error = _import_anthropic()      # another thread repaired it
+        if module:
+            return module, None
+        if time.time() - _REPAIR["at"] >= _RETRY_AFTER:
+            _REPAIR["at"] = time.time()
+            _REPAIR["error"] = _reinstall_anthropic()
+            module, error = _import_anthropic()
+            if module:
+                return module, None
+    why = _REPAIR["error"] or "the reinstall finished but the import still fails"
+    return None, (f"the anthropic package could not be loaded ({error}); the "
+                  f"automatic repair did not fix it: {why}. Fix by hand with: "
+                  f'"{sys.executable}" -m pip install "{ANTHROPIC_SPEC}"'
+                  f" -- then restart dash-server")
+
 KEY_FILE = os.path.join(os.path.expanduser("~"), ".exasol-starter-kit",
                         "credentials", "anthropic_api_key")
 FORBIDDEN = re.compile(
@@ -488,11 +581,9 @@ def propose_sql(question, schema, table, columns, joins=None, as_of=None):
         return None, key_error
     if not key:
         return None, None
-    try:
-        import anthropic
-    except ImportError:
-        return None, ("the anthropic package is not installed in this app "
-                      "environment; add it to requirements.txt and redeploy")
+    anthropic, load_error = load_anthropic()
+    if load_error:
+        return None, load_error
 
     catalog = "\\n".join(
         f'  "{c.get("table", table)}"."{c["name"]}"  {c["role"]}  {c["additivity"]}'
@@ -540,6 +631,19 @@ def propose_sql(question, schema, table, columns, joins=None, as_of=None):
                    if getattr(block, "type", None) == "text")
     text = re.sub(r"^```(?:sql)?|```$", "", text.strip(), flags=re.M).strip()
     return (text, None) if text else (None, "the model returned no SQL")
+
+
+def _prewarm():
+    """Repair in the background at start-up, so the first question does not wait."""
+    try:
+        key, _ = read_key()
+        if key:
+            load_anthropic()
+    except Exception:
+        pass  # never let a warm-up break the app; the question path reports it
+
+
+threading.Thread(target=_prewarm, name="ask-prewarm", daemon=True).start()
 '''
 
 
@@ -2034,7 +2138,13 @@ def main() -> None:
          encoding="utf-8").write(LLM_MODULE)
     open(os.path.join(args.out, "requirements.txt"), "w",
          encoding="utf-8").write(
-        "dash>=4.0,<5.0\nplotly>=5.18\npyexasol>=2.2.2,<3.0\nanthropic>=1.0\n")
+        # ONLY what dash-server does not already provide. dash, plotly and
+        # pyexasol come with the server, and pinning them is harmful: dash-server
+        # refuses any requirement that excludes a version it runs on (the old
+        # `pyexasol<3.0` against the kit's 3.0.1), which fails the WHOLE install
+        # -- anthropic included -- and leaves the Ask panel dead.
+        "# The server provides dash, plotly and pyexasol; do not pin them here.\n"
+        "anthropic>=0.40\n")
     print(f"workspace written to {args.out}: {len(queries)} queries + app.py + manifest")
 
     # Ask at the moment it matters. A new user reaches this line on their first

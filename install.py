@@ -30,7 +30,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 COPY = ["SKILL.md", "DEPLOY.md", "README.md", "references", "assets"]
 # Shipped alongside the skill so the dashboard's "add a key" hint resolves.
-COPY_FILES = ["setup_llm_key.py"]
+COPY_FILES = ["setup_llm_key.py", "repair_ask_runtime.py"]
+# preflight.py (run below) also repairs dash-server's Python if a kit reinstall
+# dropped the anthropic package the Ask panel needs.
 
 
 def skill_name() -> str:

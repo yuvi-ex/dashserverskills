@@ -69,6 +69,14 @@ If the build prints that no model key is configured, tell the user — the
 Ask-the-data panel falls back to keyword matching, and the key is theirs to
 supply with `setup_llm_key.py`. Never use a key of your own on their behalf,
 and never ask them to paste one into a chat.
+
+After every deploy, and after any kit reinstall or update, run
+`python <skill-dir>/repair_ask_runtime.py`. A reinstall rebuilds dash-server's
+Python and drops `anthropic`, and every health probe still passes. The Ask panel
+then says "Model unavailable". The script checks for the package and reinstalls it
+pinned, so nothing else in the server's environment changes. Never pin `dash`,
+`plotly` or `pyexasol` in an app's requirements.txt: dash-server refuses the whole
+install when a pin excludes the version it runs on.
 Shared design tokens and helpers so every dashboard reads as one system.
 
 ## Non-negotiables

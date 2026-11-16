@@ -128,6 +128,39 @@ signal something's wrong rather than "dashboards are just slow":
 A build running well past ~20 minutes on Windows almost always means the
 Windows deploy branch above got skipped, not that something new is wrong.
 
+## Keeping the Ask panel working (anthropic)
+
+The Ask-the-data panel imports `anthropic` inside dash-server's own Python
+(`~/.exasol-starter-kit/dash-server-venv`). Three things used to break it while
+every health probe stayed green:
+
+1. **A kit reinstall or update rebuilds that venv** and drops every package an
+   app added.
+2. **dash-server caches its dependency installs by requirements hash.** After
+   the rebuild it still reports `cached`, so redeploying the same
+   requirements.txt installs nothing. The old "add it to requirements.txt and
+   redeploy" advice could never work.
+3. **The builder used to pin `pyexasol<3.0`.** The kit ships pyexasol 3.0.1, and
+   dash-server refuses any requirement that excludes a version it runs on. That
+   failed the whole install, `anthropic` included.
+
+What prevents it now:
+
+- requirements.txt lists only `anthropic>=0.40`. The server supplies dash, plotly
+  and pyexasol.
+- The generated `llm_sql.py` repairs its own environment. If `anthropic` will
+  not import, it installs it with the interpreter it runs under (running
+  `ensurepip` first if pip is missing), pins every other installed package, and
+  retries without a restart. It also starts this in the background when the app
+  loads.
+- `preflight.py` (also run by `install.py`) checks dash-server's Python and
+  repairs it. Run `python repair_ask_runtime.py` by hand at any time, or use
+  `--check` to report without changing anything.
+
+If all of that fails, for example with no network to PyPI, run the command the
+panel prints, then `exakit stop && exakit start`. Dashboards built before this
+fix need that restart even after a successful repair.
+
 ## Where the skill has to live
 
 The agent loads skills from `.claude/skills/` (or `~/.agents/skills/`). In this
