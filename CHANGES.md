@@ -1,3 +1,19 @@
+# 2026-12-17: the Exasol house look, honest currency, federated cache
+
+- **New look for every generated dashboard** (`assets/exa_board.py`, copied into
+  each workspace): Exasol logo and brand bar, navy headline card with sparkline and
+  recommended move, KPI strip with ▲/▼ vs-prior pills, Ask panel, Insights | Action
+  plan with priority/owner, 2×2 charts, tables. Replaces the warm-paper palette and
+  the blue/orange/green/amber chart series.
+- **Currency was hard-coded to `$`** on every money-looking column, so euro or rupee
+  data read as dollars. Now: symbol only from a single-valued currency column or
+  `--currency`; otherwise bare amounts plus a note under the KPIs.
+- **Federated sources:** a schema that is a virtual schema gets a 10-minute
+  per-filter-combination cache (`--cache-minutes`), because each Databricks or
+  Snowflake round trip costs ~6 s and a page runs ~6 queries.
+- **Readability:** no faint-grey text on the tinted header band.
+- Chart value labels no longer clipped at the plot edge (`156.9K` showed as `156`).
+
 # Ask panel: "anthropic package is not installed" after a kit reinstall
 
 Seen in a live demo on 2026-11-16. The package was missing from dash-server's

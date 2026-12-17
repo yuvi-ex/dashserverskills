@@ -666,23 +666,26 @@ has_error, render_error_panel = _MOD.has_error, _MOD.render_error_panel
 _LSPEC = importlib.util.spec_from_file_location(
     "gen_llm_sql", Path(__file__).with_name("llm_sql.py"))
 _LLM = importlib.util.module_from_spec(_LSPEC); _LSPEC.loader.exec_module(_LLM)
+# The house look (exa_board.py, shipped beside this file): page, units, components.
+_ESPEC = importlib.util.spec_from_file_location(
+    "gen_exa_board", Path(__file__).with_name("exa_board.py"))
+EB = importlib.util.module_from_spec(_ESPEC); _ESPEC.loader.exec_module(EB)
 
-# --- palette: validated categorical hues on a warm neutral ground -------------
-INK, INK_2, MUTED = "#12100e", "#4b463f", "#8a837a"
-SURFACE, PAGE = "#ffffff", "#f4f1ec"
-LINE, HAIR = "#e6e1d8", "#f0ece4"
-SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#7c5cd6"]
-TINT = ["#eaf2fd", "#fdefe9", "#e8f7f1", "#fdf5e3", "#f1ecfd"]
-GOOD, GOOD_BG = "#0a7d4b", "#e6f5ee"
-BAD, BAD_BG = "#c0392b", "#fdecea"
-WARN, WARN_BG = "#a8730a", "#fdf3e0"
-FONT = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif'
-JAKARTA = ("https://fonts.googleapis.com/css2?"
-           "family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap")
+# --- palette: the Exasol house look (exa_board) -------------------------------
+# Navy ink, ONE green accent, greys; colour carries meaning, never decoration.
+INK, INK_2, MUTED = EB.INK, EB.INK_2, "#4A5C67"
+SURFACE, PAGE = "#ffffff", "#F3F6F8"
+LINE, HAIR = "#E6ECEF", "#F1F4F6"
+SERIES = ["#002E40", "#9DB8C6", "#5FC33B", "#64748B", "#3E8722"]
+TINT = ["#DCE5EA", "#EEF3F5", "#EEF8E9", "#F1F4F6", "#EEF8E9"]
+GOOD, GOOD_BG = "#3E8722", "#EAF7E3"
+BAD, BAD_BG = "#B42318", "#FDECEA"
+WARN, WARN_BG = "#B54708", "#FEF6E7"
+FONT = EB.FONT
+JAKARTA = EB.FONTS_URL       # name kept so the share page keeps loading the font
 
 CARD = {"backgroundColor": SURFACE, "border": "1px solid " + LINE,
-        "borderRadius": "14px", "padding": "1.15rem 1.3rem",
-        "boxShadow": "0 1px 2px rgba(18,16,14,0.04), 0 8px 24px -16px rgba(18,16,14,0.18)"}
+        "borderRadius": "12px", "padding": "1.15rem 1.3rem"}
 H2 = {"fontSize": "13px", "margin": 0, "color": INK, "fontWeight": 700,
       "letterSpacing": "0.02em", "textTransform": "uppercase"}
 
@@ -698,6 +701,16 @@ FILTERS = $filters
 SCHEMA, TABLE = $schema_r, $table_r
 HAS_TIME = $has_time
 TIME_EXPR = $time_expr
+# Currency: a symbol only when the data records one (a single-valued currency
+# column) or the builder was told (--currency). Otherwise amounts stay bare and a
+# note under the KPI strip says why. Never guess a symbol.
+CURRENCY = $currency_r
+EB.set_currency(CURRENCY, note=$unit_note_r)
+# Seconds each query result is kept per filter combination. Non-zero when a table
+# sits behind a virtual schema (~6 s per Databricks/Snowflake round trip).
+CACHE_SECONDS = $cache_seconds
+PERSONA = $persona_r
+SOURCE_PLATFORM = $platform_r
 MODEL_READY = bool(_LLM.read_key()[0])
 SETUP_KEY_CMD = $setup_key_cmd
 ENTITY_NOUN = $entity_noun
@@ -726,7 +739,7 @@ def _f(v, d=0.0):
 def fmt(value, measure=None):
     a = _f(value)
     money = KINDS.get(measure) == "money"
-    prefix = "$$" if money else ""
+    prefix = EB.currency() if money else ""
     for cut, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
         if abs(a) >= cut:
             return f"{prefix}{a/cut:,.1f}{suffix}"
@@ -841,28 +854,17 @@ def insight_card(finding):
 
 
 def base_fig(title, y_title, height=340):
-    figure = go.Figure()
-    figure.update_layout(
-        title={"text": title, "font": {"size": 13, "color": INK, "family": FONT},
-               "x": 0, "xanchor": "left", "y": 0.95},
-        height=height, margin={"l": 62, "r": 26, "t": 52, "b": 46},
-        paper_bgcolor=SURFACE, plot_bgcolor=SURFACE,
-        font={"family": FONT, "color": INK_2, "size": 12}, hovermode="x unified",
-        legend={"orientation": "h", "yanchor": "bottom", "y": 1.0, "x": 0,
-                "font": {"size": 11}, "bgcolor": "rgba(0,0,0,0)"},
-        xaxis={"showgrid": False, "linecolor": LINE, "tickfont": {"color": MUTED},
-               "ticks": "outside", "tickcolor": LINE},
-        yaxis={"title": {"text": y_title, "font": {"size": 11, "color": MUTED}},
-               "gridcolor": HAIR, "zerolinecolor": LINE, "linecolor": "rgba(0,0,0,0)",
-               "tickfont": {"color": MUTED}})
-    return figure
+    return EB.base_fig(title, y_title, height)
 
 
 def empty_fig(message, height=340):
-    figure = base_fig("", "", height)
-    figure.add_annotation(text=message, showarrow=False, font={"color": MUTED, "size": 12})
-    figure.update_xaxes(visible=False); figure.update_yaxes(visible=False)
-    return figure
+    return EB.empty_fig(message, height)
+
+
+def axis_title(measure):
+    \"\"\"'Revenue ($$)' for an amount when the currency is known, else 'Revenue'.\"\"\"
+    name = pretty(measure) if measure else "rows"
+    return EB.money_axis(name) if KINDS.get(measure) == "money" else name
 
 
 MONEY_WORDS = ("sales", "revenue", "price", "cost", "amount", "profit", "spend",
@@ -885,8 +887,8 @@ def cell_value(column_name, value):
     if looks_monetary(column_name):
         for cut, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
             if abs(number) >= cut:
-                return f"$${number/cut:,.1f}{suffix}"
-        return f"$${number:,.2f}"
+                return f"{EB.currency()}{number/cut:,.1f}{suffix}"
+        return f"{EB.currency()}{number:,.2f}"
     if abs(number) >= 1000:
         return f"{number:,.0f}"
     return f"{number:,.4f}".rstrip("0").rstrip(".")
@@ -957,7 +959,7 @@ def make_figures(kpi, trend, comp, conc, headline_measure):
     \"\"\"Build every chart once, so the page and the shared file cannot drift.\"\"\"
     cfig = base_fig(f"{pretty(SERIES_MEASURES[0]) if SERIES_MEASURES else 'Rows'} by "
                     f"{pretty(DIMS[0]) if DIMS else 'group'}",
-                    pretty(SERIES_MEASURES[0]) if SERIES_MEASURES else "rows", 330)
+                    axis_title(SERIES_MEASURES[0]) if SERIES_MEASURES else "rows", 330)
     if comp and not has_error(comp):
         top = list(reversed(comp[:12]))
         labels = [pretty(r.get("SLICE")) for r in top]
@@ -967,7 +969,7 @@ def make_figures(kpi, trend, comp, conc, headline_measure):
             text=[fmt(v, SERIES_MEASURES[0] if SERIES_MEASURES else None)
                   for v in values_],
             textposition="outside", textfont={"color": INK_2, "size": 11},
-            hovertemplate="%{y} — %{x:,.0f}<extra></extra>"))
+            cliponaxis=False, hovertemplate="%{y} — %{x:,.0f}<extra></extra>"))
         cfig.update_layout(bargap=0.32, showlegend=False, hovermode="closest",
                            margin={"l": 130, "r": 90, "t": 52, "b": 40})
         cfig.update_xaxes(showgrid=True, gridcolor=HAIR)
@@ -1010,7 +1012,7 @@ def make_figures(kpi, trend, comp, conc, headline_measure):
         kfig.add_trace(go.Scatter(
             x=list(range(1, cutoff + 1)), y=cumulative[:cutoff], mode="lines",
             name="Cumulative share", line={"color": SERIES[4], "width": 2.4},
-            fill="tozeroy", fillcolor="rgba(124,92,214,0.08)",
+            fill="tozeroy", fillcolor="rgba(95,195,59,0.10)",
             hovertemplate="top %{x} hold %{y:.1f}%<extra></extra>"))
         if len(cumulative) >= 10:
             kfig.add_trace(go.Scatter(
@@ -1030,7 +1032,7 @@ def make_figures(kpi, trend, comp, conc, headline_measure):
     if HAS_TIME:
         tfig = base_fig(f"{pretty(SERIES_MEASURES[0]) if SERIES_MEASURES else 'Rows'}"
                         f" over time (complete periods only)",
-                        pretty(SERIES_MEASURES[0]) if SERIES_MEASURES else "rows", 360)
+                        axis_title(SERIES_MEASURES[0]) if SERIES_MEASURES else "rows", 360)
         if trend and not has_error(trend):
             periods = [r.get("PERIOD") for r in trend]
             for i, name in enumerate(SERIES_MEASURES[:2]):
@@ -1040,7 +1042,7 @@ def make_figures(kpi, trend, comp, conc, headline_measure):
                     line={"color": SERIES[i], "width": 2.4, "shape": "spline",
                           "smoothing": 0.35},
                     fill="tozeroy" if i == 0 else None,
-                    fillcolor="rgba(42,120,214,0.07)" if i == 0 else None,
+                    fillcolor="rgba(0,46,64,0.06)" if i == 0 else None,
                     hovertemplate=pretty(name) + " %{y:,.0f}<extra></extra>"))
             if periods:
                 last = _f(trend[-1].get("M0"))
@@ -1050,7 +1052,7 @@ def make_figures(kpi, trend, comp, conc, headline_measure):
                             "line": {"color": SURFACE, "width": 2}},
                     text=["  " + fmt(last, SERIES_MEASURES[0] if SERIES_MEASURES
                                      else None)],
-                    textposition="middle right",
+                    textposition="middle right", cliponaxis=False,
                     textfont={"color": INK_2, "size": 11}, hoverinfo="skip"))
                 tfig.update_layout(margin={"l": 62, "r": 80, "t": 52, "b": 46})
     return {"composition": cfig, "rates": rfig, "concentration": kfig,
@@ -1699,7 +1701,7 @@ def pdf_bytes(title, caption, tiles, insight_groups, sections):
 def create_dash_app(server, url_base_pathname, metadata):
     app = Dash(__name__, server=server, routes_pathname_prefix="/",
                requests_pathname_prefix=url_base_pathname.rstrip("/") + "/",
-               external_stylesheets=[JAKARTA],
+               external_stylesheets=[EB.FONTS_URL], index_string=EB.INDEX,
                title=metadata.get("title", $title_r), suppress_callback_exceptions=True)
 
     mount = url_base_pathname.rstrip("/")
@@ -1717,130 +1719,53 @@ def create_dash_app(server, url_base_pathname, metadata):
             return Response(page, mimetype="text/html; charset=utf-8")
         server.add_url_rule(snapshot_rule, endpoint, _serve_snapshot)
 
-    button = {"fontSize": "12px", "fontWeight": 600, "padding": "0.45rem 0.85rem",
-              "borderRadius": "9px", "border": "1px solid " + LINE, "background": SURFACE,
-              "color": INK, "cursor": "pointer"}
-    primary = {**button, "background": INK, "color": "#fff", "border": "1px solid " + INK}
-
-    filter_controls = [html.Div([
-        html.Label(pretty(name), style={"fontSize": "10.5px", "color": MUTED,
-                                        "fontWeight": 700, "letterSpacing": "0.04em",
-                                        "textTransform": "uppercase"}),
-        dcc.Dropdown(id=f"filter-{i}", options=[], value=None,
-                     placeholder="All " + pretty(name),
-                     style={"minWidth": "185px", "fontSize": "13px"})])
-        for i, name in enumerate(FILTERS)]
-
-    header = html.Div([
+    ask_note = html.Div([
+        html.Span("No model key configured, so questions are matched on keywords: "
+                  "plurals, synonyms and intent words such as why or worst will not "
+                  "work. To enable it, copy your Anthropic key and run "),
+        html.Code(SETUP_KEY_CMD + " --clipboard"),
+        html.Span(" (or pass --key-file PATH). Don't paste the key into a chat: one "
+                  "that lands in a transcript has to be rotated. No restart needed."),
+    ], className="ask-sub", style={"color": WARN, "background": WARN_BG,
+                                   "padding": "8px 10px", "borderRadius": "8px",
+                                   "marginTop": "10px",
+                                   "display": "none" if MODEL_READY else "block"})
+    ask = html.Div([
         html.Div([
-            html.Div($title_r, style={"fontSize": "24px", "fontWeight": 700, "color": INK,
-                                      "letterSpacing": "-0.02em"}),
-            html.Div(id="caption", style={"color": MUTED, "fontSize": "12.5px",
-                                          "marginTop": "0.3rem"}),
-        ]),
-        html.Div(filter_controls + [
-            html.Div([
-                html.Button("Share", id="dl-share", n_clicks=0, style=primary),
-                html.Div(id="share-link", style={"fontSize": "11px", "color": MUTED,
-                         "maxWidth": "230px", "wordBreak": "break-all"}),
-            ], style={"display": "flex", "gap": "0.4rem", "alignItems": "flex-end"}),
-        ], style={"display": "flex", "gap": "0.7rem", "alignItems": "flex-end",
-                  "flexWrap": "wrap"}),
-    ], style={"display": "flex", "justifyContent": "space-between", "alignItems": "flex-end",
-              "flexWrap": "wrap", "gap": "1.2rem", "padding": "1.4rem 1.6rem",
-              "background": f"linear-gradient(180deg, {SURFACE} 0%, {PAGE} 100%)",
-              "borderBottom": "1px solid " + LINE, "borderRadius": "16px 16px 0 0"})
+            html.Div([html.H3("Ask your data", className="ask-h"),
+                      html.Div("Plain English in, SQL out — checked, run read-only on "
+                               "Exasol, and always shown.", className="ask-sub")],
+                     className="ask-title"),
+            html.Span("AI → SQL → Exasol", className="ask-pill"),
+        ], className="ask-head"),
+        ask_note,
+        html.Div([html.Span("⌕", className="ask-glass"),
+                  dcc.Input(id="q-input", type="text", debounce=True,
+                            placeholder=f"e.g. {pretty(MEASURES[0]) if MEASURES else 'total'}"
+                                        f" by {pretty(DIMS[0]) if DIMS else 'group'}"),
+                  html.Button("Ask  →", id="q-run", n_clicks=0, className="btn")],
+                 className="ask-bar"),
+        dcc.Loading(html.Div(id="q-out", style={"marginTop": "6px"}),
+                    type="dot", color=EB.EXA_GREEN),
+    ], className="glass ask")
 
-    main = html.Div([
-        html.Div(id="kpis", style={"display": "grid", "gap": "0.85rem",
-                 "gridTemplateColumns": "repeat(auto-fit, minmax(196px, 1fr))"}),
-        html.Div([
-            html.H2("Insights", style=H2),
-            html.Div("What moved, what it means, and what to do about it. Every figure "
+    app.layout = EB.page(
+        title=$title_r,
+        pitch=f"Built for {PERSONA} from what this dataset can actually support — "
+              f"what moved, what it means, and the move each finding calls for.",
+        sources=[(SOURCE_PLATFORM, TABLE, $grain_label_r)],
+        filter_spec=[(str(i), name, pretty(name)) for i, name in enumerate(FILTERS)],
+        filter_multi=False,
+        tables=[("crosstab", "Where the total comes from",
+                 "The largest two-way cells of the headline measure, with their share."),
+                ("worklist", "Ranked detail",
+                 "Individual rows, largest first — the worklist to act on.")],
+        negatives=(NEGATIVES + REFUSED) or ["Nothing was refused for this persona."],
+        footer=f"Source {SCHEMA}.{TABLE} on Exasol · every number on this page is "
+               f"computed live",
+        insights_sub="What moved, what it means, and what to do about it. Every figure "
                      "is read from a query — nothing here is generated prose.",
-                     style={"fontSize": "12px", "color": MUTED, "margin": "0.35rem 0 0.85rem"}),
-            html.Div(id="insights", style={"display": "grid", "gap": "0.55rem",
-                     "gridTemplateColumns": "repeat(auto-fit, minmax(330px, 1fr))"}),
-        ], style={**CARD, "marginTop": "0.85rem"}),
-        html.Div(dcc.Graph(id="trend", config={"displayModeBar": False}),
-                 style={**CARD, "marginTop": "0.85rem"}) if HAS_TIME else html.Div(),
-        html.Div([
-            html.Div(dcc.Graph(id="composition", config={"displayModeBar": False}),
-                     style=CARD),
-            html.Div(dcc.Graph(id="rates", config={"displayModeBar": False}), style=CARD),
-        ], style={"display": "grid", "gap": "0.85rem", "marginTop": "0.85rem",
-                  "gridTemplateColumns": "repeat(auto-fit, minmax(330px, 1fr))"}),
-        html.Div([
-            html.Div(dcc.Graph(id="concentration", config={"displayModeBar": False}),
-                     style=CARD),
-            html.Div([html.H2("Where the total comes from", style=H2),
-                      html.Div(id="crosstab", style={"marginTop": "0.7rem"})], style=CARD),
-        ], style={"display": "grid", "gap": "0.85rem", "marginTop": "0.85rem",
-                  "gridTemplateColumns": "repeat(auto-fit, minmax(330px, 1fr))"}),
-        html.Div([html.H2("Ranked detail", style=H2), html.Div(id="worklist",
-                  style={"marginTop": "0.8rem"})],
-                 style={**CARD, "marginTop": "0.85rem"}),
-        html.Div([html.H2("Not derivable from this dataset", style=H2),
-                  html.Ul([html.Li(x, style={"marginBottom": "0.2rem"})
-                           for x in (NEGATIVES + REFUSED)] or
-                          [html.Li("Nothing was refused for this persona.")],
-                          style={"margin": "0.7rem 0 0", "paddingLeft": "1.1rem",
-                                 "fontSize": "12px", "color": MUTED, "lineHeight": 1.6})],
-                 style={**CARD, "marginTop": "0.85rem"}),
-    ], style={"flex": "1 1 640px", "minWidth": 0})
-
-    chat = html.Div([
-        html.H2("Ask the data", style=H2),
-        html.Div("Answers are generated as SQL, checked, then run read-only. "
-                 "The query is always shown.",
-                 style={"fontSize": "11.5px", "color": MUTED, "margin": "0.5rem 0 0.4rem",
-                        "lineHeight": 1.5}),
-        # Whoever installs this next needs to know the model is optional, that it
-        # is theirs to supply, and where to put it -- from inside the app, not
-        # from a README they may never open.
-        html.Div([
-            html.Span("No model key configured, so questions are matched on "
-                      "keywords: plurals, synonyms and intent words such as "
-                      "why or worst will not work. "),
-            html.Span("To enable it, copy your Anthropic key and run ",
-                      style={"opacity": 0.9}),
-            html.Code(SETUP_KEY_CMD + " --clipboard", style={"fontSize": "10.5px",
-                      "background": PAGE, "padding": "0.05rem 0.25rem",
-                      "borderRadius": "4px", "border": "1px solid " + LINE}),
-            html.Span(" — that route works anywhere, including an editor or "
-                      "agent console. Run it with no flags in a real terminal "
-                      "for a hidden prompt instead, or pass "),
-            html.Code("--key-file PATH", style={"fontSize": "10.5px",
-                      "background": PAGE, "padding": "0.05rem 0.25rem",
-                      "borderRadius": "4px", "border": "1px solid " + LINE}),
-            html.Span(". Don't paste the key into a chat: one that lands in a "
-                      "transcript has to be rotated. No restart needed."),
-        ], style={"fontSize": "11px", "color": WARN, "backgroundColor": WARN_BG,
-                  "padding": "0.45rem 0.6rem", "borderRadius": "8px",
-                  "margin": "0 0 0.75rem", "lineHeight": 1.5,
-                  "display": "none" if MODEL_READY else "block"}),
-        dcc.Input(id="q-input", type="text", debounce=True,
-                  placeholder=f"e.g. {pretty(MEASURES[0]) if MEASURES else 'total'} by "
-                              f"{pretty(DIMS[0]) if DIMS else 'group'}",
-                  style={"width": "100%", "padding": "0.55rem 0.7rem", "fontSize": "13px",
-                         "borderRadius": "9px", "border": "1px solid " + LINE,
-                         "boxSizing": "border-box"}),
-        html.Button("Run", id="q-run", n_clicks=0, style={**primary, "marginTop": "0.55rem"}),
-        dcc.Loading(html.Div(id="q-out", style={"marginTop": "0.9rem"}),
-                    type="dot", color=SERIES[0]),
-    ], style={**CARD, "flex": "0 0 350px", "alignSelf": "flex-start",
-              "position": "sticky", "top": "0.9rem"})
-
-    app.layout = html.Div([
-        dcc.Interval(id="boot", interval=350, n_intervals=0, max_intervals=1),
-        dcc.Download(id="dl"),
-        html.Div([header, html.Div([main, chat],
-                 style={"display": "flex", "gap": "0.85rem", "alignItems": "flex-start",
-                        "flexWrap": "wrap", "padding": "0.85rem"})],
-                 style={"backgroundColor": PAGE, "border": "1px solid " + LINE,
-                        "borderRadius": "16px", "overflow": "hidden"}),
-    ], style={"fontFamily": FONT, "backgroundColor": PAGE, "padding": "1.4rem",
-              "minHeight": "100vh", "boxSizing": "border-box"})
+        ask=ask)
 
     if FILTERS:
         @app.callback([Output(f"filter-{i}", "options") for i in range(len(FILTERS))],
@@ -1852,36 +1777,50 @@ def create_dash_app(server, url_base_pathname, metadata):
             return [[{"label": str(r["DIM_VALUE"]), "value": str(r["DIM_VALUE"])}
                      for r in rows if r.get("DIM") == name] for name in FILTERS]
 
+    _memo, _memo_lock = {}, __import__("threading").Lock()
+
+    def _cached(kind, path, params):
+        loader = load_row if kind == "row" else load_rows
+        if not CACHE_SECONDS:
+            return loader(server, metadata, __file__, path, params=params)
+        key = (path, tuple(sorted(params.items())))
+        now = __import__("time").time()
+        with _memo_lock:
+            hit = _memo.get(key)
+            if hit and now - hit[0] < CACHE_SECONDS:
+                return hit[1]
+        out = loader(server, metadata, __file__, path, params=params)
+        if not has_error(out):
+            with _memo_lock:
+                _memo[key] = (now, out)
+        return out
+
     def _load_all(values):
         params = {f"f{i}": (values[i] or "") if i < len(values) else ""
                   for i in range(len(FILTERS))}
         return (params,
-                load_row(server, metadata, __file__, "queries/business/kpi.sql", params=params),
-                load_rows(server, metadata, __file__, "queries/business/composition.sql",
-                          params=params),
-                load_rows(server, metadata, __file__, "queries/business/worklist.sql",
-                          params=params),
-                (load_rows(server, metadata, __file__, "queries/business/trend.sql",
-                           params=params) if HAS_TIME else []),
-                load_rows(server, metadata, __file__, "queries/business/concentration.sql",
-                          params=params),
-                load_rows(server, metadata, __file__, "queries/business/crosstab.sql",
-                          params=params))
+                _cached("row", "queries/business/kpi.sql", params),
+                _cached("rows", "queries/business/composition.sql", params),
+                _cached("rows", "queries/business/worklist.sql", params),
+                (_cached("rows", "queries/business/trend.sql", params) if HAS_TIME else []),
+                _cached("rows", "queries/business/concentration.sql", params),
+                _cached("rows", "queries/business/crosstab.sql", params))
 
     @app.callback(
-        Output("caption", "children"), Output("kpis", "children"),
-        Output("insights", "children"), Output("composition", "figure"),
-        Output("rates", "figure"), Output("concentration", "figure"),
-        Output("crosstab", "children"), Output("worklist", "children"),
-        *([Output("trend", "figure")] if HAS_TIME else []),
+        Output("caption", "children"), Output("live-badge", "children"),
+        Output("hero", "children"), Output("kpis", "children"),
+        Output("insights", "children"), Output("actions", "children"),
+        Output("fig-a", "figure"), Output("fig-b", "figure"),
+        Output("fig-c", "figure"), Output("fig-d", "figure"),
+        Output("table-crosstab", "children"), Output("table-worklist", "children"),
         Input("boot", "n_intervals"),
         *[Input(f"filter-{i}", "value") for i in range(len(FILTERS))])
     def _refresh(_n, *values):
         _params, kpi, comp, work, trend, conc, cross = _load_all(values)
         if has_error(kpi):
             panel = render_error_panel(kpi["_error"]); blank = empty_fig("")
-            base = ["Query failed", panel, panel, blank, blank, blank, panel, panel]
-            return tuple(base + ([blank] if HAS_TIME else []))
+            return ("Query failed", "Live on Exasol", [panel], [], [panel], [],
+                    blank, blank, blank, blank, panel, panel)
 
         headline_measure = (SERIES_MEASURES[0] if SERIES_MEASURES
                             else (MEASURES[0] if MEASURES else ""))
@@ -1895,17 +1834,49 @@ def create_dash_app(server, url_base_pathname, metadata):
         period = window_label(kpi.get("ASOF"))
         for i, name in enumerate(MEASURES):
             cur, pri = _f(kpi.get(f"M{i}_CUR")), _f(kpi.get(f"M{i}_PRI"))
-            tiles.append(kpi_tile(pretty(name), fmt(cur, name), i,
-                                  ((cur / pri - 1) * 100) if pri else None,
-                                  f"prior {fmt(pri, name)}" if pri else None,
-                                  period=period))
+            change = ((cur / pri - 1) * 100) if pri else None
+            tiles.append({"label": pretty(name), "value": fmt(cur, name),
+                          "delta": (f"{'▲' if change >= 0 else '▼'} {abs(change):.1f}% "
+                                    f"vs prior") if change is not None else "",
+                          "good": (change or 0) >= 0,
+                          "note": " · ".join(x for x in (period, f"prior {fmt(pri, name)}"
+                                                         if pri else "") if x),
+                          "kind": KINDS.get(name) or "count"})
         for j, name in enumerate(RATES):
-            tiles.append(kpi_tile(pretty(name), fmt_rate(kpi.get(f"R{j}_CUR"), name),
-                                  len(MEASURES) + j, None, "averaged, never summed",
-                                  period=period))
+            tiles.append({"label": pretty(name),
+                          "value": fmt_rate(kpi.get(f"R{j}_CUR"), name),
+                          "delta": "", "good": True,
+                          "note": " · ".join(x for x in (period, "averaged, never summed")
+                                             if x),
+                          "kind": KINDS.get(name) or "rate"})
 
         findings = build_insights(kpi, trend, comp, conc, cross)
-        insights = [insight_card(f) for f in findings]
+        insights = [EB.insight(f, i) for i, f in enumerate(findings)]
+        plan = EB.actions(findings, default_owner=PERSONA)
+
+        # The headline: the series measure's current value, its move, its trend.
+        h_idx = MEASURES.index(headline_measure) if headline_measure in MEASURES else 0
+        if MEASURES:
+            h_name = MEASURES[h_idx]
+            h_cur, h_pri = _f(kpi.get(f"M{h_idx}_CUR")), _f(kpi.get(f"M{h_idx}_PRI"))
+            h_change = ((h_cur / h_pri - 1) * 100) if h_pri else None
+            sub = (f"{'Up' if h_change >= 0 else 'Down'} {abs(h_change):.1f}% on the "
+                   f"prior period ({fmt(h_pri, h_name)})" if h_change is not None
+                   else "No prior period to compare with")
+            t_rows = trend if (trend and not has_error(trend)) else []
+            spark_y = [_f(r.get(f"M{SERIES_MEASURES.index(h_name)}"))
+                       for r in t_rows] if h_name in SERIES_MEASURES else []
+            hero = EB.hero(f"{PERSONA} · the headline", fmt(h_cur, h_name),
+                           pretty(h_name) + (f" · {period}" if period else ""), sub,
+                           move=EB.lead_move(findings),
+                           spark_title=f"{pretty(h_name)} by period" if spark_y else "",
+                           spark_fig=EB.spark([r.get("PERIOD") for r in t_rows], spark_y,
+                                              label_fn=lambda v: fmt(v, h_name))
+                           if spark_y else None)
+        else:
+            hero = [html.Div("No additive measure to headline.", className="big-label")]
+        badge = (f"Live on Exasol · {int(_f(kpi.get('ROWS_N'))):,} rows · "
+                 f"{PERSONA} board")
 
         figures = make_figures(kpi, trend, comp, conc, headline_measure)
         cfig, rfig, kfig = (figures["composition"], figures["rates"],
@@ -1938,13 +1909,13 @@ def create_dash_app(server, url_base_pathname, metadata):
             crosstab = html.Div("No two-dimension breakdown available.",
                                 style={"color": MUTED, "fontSize": "13px"})
 
-        result = [caption, tiles, insights, cfig, rfig, kfig, crosstab, wl]
-        if HAS_TIME:
-            result.append(figures["trend"] or empty_fig("No time series."))
-        return tuple(result)
+        tfig = (figures["trend"] or empty_fig("No time series.")) if HAS_TIME else \
+            empty_fig("This dataset has no usable time column.")
+        return (caption, badge, hero, EB.kpi_strip(tiles), insights, plan,
+                tfig, cfig, rfig, kfig, crosstab, wl)
 
     @app.callback(Output("dl", "data"), Output("share-link", "children"),
-                  Input("dl-share", "n_clicks"),
+                  Input("btn-share", "n_clicks"),
                   *[State(f"filter-{i}", "value") for i in range(len(FILTERS))],
                   prevent_initial_call=True)
     def _download(_clicks, *values):
@@ -1989,10 +1960,7 @@ def create_dash_app(server, url_base_pathname, metadata):
             return (dict(content=f"Report generation failed: {exc}",
                          filename="share-error.txt"), "")
         _SNAPSHOT[mount] = page
-        link = html.A("Open shareable link \u2197", href=snapshot_path,
-                      target="_blank",
-                      style={"color": SERIES[0], "fontWeight": 700,
-                             "textDecoration": "none", "fontSize": "11.5px"})
+        link = html.A("Open shareable link \u2197", href=snapshot_path, target="_blank")
         return dict(content=page, filename="$name-report.html"), link
 
     @app.callback(Output("q-out", "children"), Input("q-run", "n_clicks"),
@@ -2034,11 +2002,74 @@ def create_dash_app(server, url_base_pathname, metadata):
 """)
 
 
+CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£", "INR": "₹", "JPY": "¥",
+                    "CNY": "¥", "CHF": "CHF ", "AUD": "A$", "CAD": "C$", "SGD": "S$",
+                    "BRL": "R$", "SEK": "kr ", "NOK": "kr ", "DKK": "kr ", "PLN": "zł "}
+
+
+def detect_currency(card: dict):
+    """(symbol, evidence) from a currency column holding exactly ONE ISO code.
+    Several codes in one column means amounts cannot be summed as one currency:
+    no symbol, and the evidence says why. No column at all: (None, None)."""
+    for table in card.get("tables", []):
+        for col in table.get("columns", []):
+            if "currency" not in col["name"].lower() and col["name"].upper() not in ("CCY", "CURR"):
+                continue
+            codes = {str(v).strip().upper() for v in (col.get("values") or []) if v}
+            if len(codes) == 1:
+                code = codes.pop()
+                if code in CURRENCY_SYMBOLS:
+                    return CURRENCY_SYMBOLS[code], f'{table["name"]}.{col["name"]} = {code}'
+            elif len(codes) > 1:
+                return None, (f'{table["name"]}.{col["name"]} holds {len(codes)} currencies '
+                              f'({", ".join(sorted(codes)[:5])}); amounts are not converted')
+    return None, None
+
+
+PLATFORMS = (("databricks", "Databricks"), ("snowflake", "Snowflake"),
+             ("bigquery", "BigQuery"), ("postgres", "PostgreSQL"), ("mysql", "MySQL"),
+             ("oracle", "Oracle"), ("sqlserver", "SQL Server"), ("mongo", "MongoDB"),
+             ("iceberg", "Lakehouse"), ("delta", "Lakehouse"), ("s3", "S3"),
+             ("azure", "Azure Blob"))
+
+
+def virtual_platform(schema: str):
+    """The source platform when `schema` is a virtual schema, else None. The kit
+    names adapters after the source (ADAPTER_<NAME>), so the platform is read from
+    the adapter script's own text, through the exapump route the profiler uses."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import db
+        probes = ", ".join(f"INSTR(LOWER(s.SCRIPT_TEXT), '{k}') AS P{i}"
+                           for i, (k, _n) in enumerate(PLATFORMS))
+        rows = db.run_sql(
+            f"SELECT 1 AS IS_VS, {probes} FROM SYS.EXA_ALL_VIRTUAL_SCHEMAS v "
+            "LEFT JOIN SYS.EXA_ALL_SCRIPTS s ON s.SCRIPT_SCHEMA = v.ADAPTER_SCRIPT_SCHEMA "
+            "AND s.SCRIPT_NAME = v.ADAPTER_SCRIPT_NAME "
+            f"WHERE v.SCHEMA_NAME = '{schema.upper()}'")
+    except Exception:
+        return None
+    if not rows:
+        return None
+    for i, (_k, name) in enumerate(PLATFORMS):
+        try:
+            if int(float(rows[0].get(f"P{i}") or 0)) > 0:
+                return name
+        except (TypeError, ValueError):
+            continue
+    return "Virtual schema"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--card", required=True); ap.add_argument("--plan", required=True)
     ap.add_argument("--signal"); ap.add_argument("--name", required=True)
     ap.add_argument("--title", required=True); ap.add_argument("--out", required=True)
+    ap.add_argument("--currency", help="symbol to show on amounts, e.g. '$'. Only when "
+                    "the data or the user states it; default: detect, else none")
+    ap.add_argument("--cache-minutes", type=float, default=None,
+                    help="keep query results this long per filter combination; "
+                         "default 10 for a virtual schema, else 0")
     args = ap.parse_args()
 
     card = json.load(open(args.card, encoding="utf-8")); card = card[0] if isinstance(card, list) else card
@@ -2068,7 +2099,26 @@ def main() -> None:
     refused = [f"{item['decision']['statement']} — " +
                "; ".join(f"{why}" for _, why in item["reasons"])
                for item in plan.get("refused_decisions", [])]
+    detected, evidence = detect_currency(card)
+    currency = args.currency or detected
+    if currency:
+        unit_note = ""
+    elif evidence:
+        unit_note = f"Amounts are shown without a currency symbol: {evidence}."
+    else:
+        unit_note = (f"Amounts are shown without a currency symbol: {m.schema} does not "
+                     f"record a currency.")
+    platform = virtual_platform(m.schema)
+    cache_minutes = (args.cache_minutes if args.cache_minutes is not None
+                     else (10 if platform else 0))
+    print(f"currency: {currency or 'none (note under the KPIs)'}"
+          f"{' — ' + evidence if evidence and not args.currency else ''}")
+    print(f"source  : {platform + ' (virtual schema)' if platform else 'Exasol'}"
+          f" · cache {cache_minutes:g} min per filter combination")
     app_py = APP_TEMPLATE.substitute(
+        currency_r=repr(currency), unit_note_r=repr(unit_note),
+        cache_seconds=repr(int(cache_minutes * 60)),
+        platform_r=repr(platform or "Exasol"),
         title=args.title, title_r=repr(args.title),
         schema=m.schema, schema_r=repr(m.schema), table_r=repr(m.fact["name"]),
         name=args.name, persona=plan.get("persona", "unspecified"),
@@ -2136,6 +2186,11 @@ def main() -> None:
         "<app>/assets/report.html\n")
     open(os.path.join(args.out, "llm_sql.py"), "w",
          encoding="utf-8").write(LLM_MODULE)
+    # The house look ships beside app.py (dash-server cannot serve an assets/ folder
+    # under its synthetic module name, so the CSS travels inside this module).
+    import shutil
+    shutil.copy2(os.path.join(os.path.dirname(os.path.abspath(__file__)), "exa_board.py"),
+                 os.path.join(args.out, "exa_board.py"))
     open(os.path.join(args.out, "requirements.txt"), "w",
          encoding="utf-8").write(
         # ONLY what dash-server does not already provide. dash, plotly and

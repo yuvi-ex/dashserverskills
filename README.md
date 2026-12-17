@@ -33,10 +33,13 @@ Ready -- ask a question in the dashboard chat panel.
 
 ## What you get
 
-A single dashboard page with:
+A single dashboard page in the Exasol house look (navy + one green accent, the Exasol
+logo, a headline card with a sparkline and the recommended move) with:
 
 - **KPI tiles** showing period-over-period movement
 - **Insights** — what moved and what to do about it, pulled straight from queries, not generated text
+- **An action plan** — every finding's move, highest risk first, with priority and owner
+- **Honest units** — a currency symbol only when the data records one; otherwise a note says so
 - **Charts** chosen based on what the data supports
 - **A worklist** of individual rows, when relevant
 - **Ask the data** — a text-to-SQL chat panel

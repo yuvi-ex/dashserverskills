@@ -77,7 +77,27 @@ then says "Model unavailable". The script checks for the package and reinstalls 
 pinned, so nothing else in the server's environment changes. Never pin `dash`,
 `plotly` or `pyexasol` in an app's requirements.txt: dash-server refuses the whole
 install when a pin excludes the version it runs on.
-Shared design tokens and helpers so every dashboard reads as one system.
+
+### The look, units and federated sources  → `assets/exa_board.py`
+
+Every generated dashboard uses the Exasol house look from `exa_board.py`, which
+`build_dashboard.py` copies into the workspace: brand bar with the Exasol logo,
+navy headline card (one number, its move, a sparkline, the recommended move),
+KPI strip, Ask panel, Insights | Action plan (priority + owner, tick-off), 2×2
+charts, tables, and "Not derivable from this dataset". Navy `#002E40` with ONE
+green accent `#5FC33B`, Figtree + JetBrains Mono. Do not restyle a generated app;
+change `exa_board.py` so every dashboard changes together.
+
+- **Currency: never guess a symbol.** The builder shows one only when a currency
+  column holds exactly one ISO code (`EUR` → €) or you pass `--currency '$'` because
+  the user said so. Otherwise amounts stay bare and a note under the KPI strip
+  says the source records no currency. A column with several codes gets no symbol
+  and the note names them (amounts are not converted).
+- **Readable text.** Secondary text is dark slate (`#3F5562`/`#4A5C67`), never the
+  faint grey on the tinted header band.
+- **Virtual schemas.** When the schema is a virtual schema (Databricks, Snowflake
+  …) every round trip costs ~6 s, so the builder caches each query result per
+  filter combination for 10 minutes (`--cache-minutes` overrides; 0 disables).
 
 ## Non-negotiables
 
