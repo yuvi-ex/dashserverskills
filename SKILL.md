@@ -82,8 +82,9 @@ install when a pin excludes the version it runs on.
 
 Every generated dashboard uses the Exasol house look from `exa_board.py`, which
 `build_dashboard.py` copies into the workspace: brand bar with the Exasol logo,
-navy headline card (one number, its move, a sparkline, the recommended move),
-KPI strip, Ask panel, Insights | Action plan (priority + owner, tick-off), 2×2
+white headline card (one number, its move, the recommended move, and an "At a
+glance" list of facts with share bars),
+KPI strip, Insights | Action plan (priority + owner, tick-off), 2×2
 charts, tables, and "Not derivable from this dataset". Navy `#002E40` with ONE
 green accent `#5FC33B`, Figtree + JetBrains Mono. Do not restyle a generated app;
 change `exa_board.py` so every dashboard changes together.
@@ -93,6 +94,9 @@ change `exa_board.py` so every dashboard changes together.
   the user said so. Otherwise amounts stay bare and a note under the KPI strip
   says the source records no currency. A column with several codes gets no symbol
   and the note names them (amounts are not converted).
+- **Ask panel is opt-in** (`--ask`): off by default, so no key warning on the page.
+- **No fake comparisons.** "vs prior" shows only when the data covers the whole
+  prior window; a year of data has no prior year, so the tiles show no pill.
 - **Readable text.** Secondary text is dark slate (`#3F5562`/`#4A5C67`), never the
   faint grey on the tinted header band.
 - **Virtual schemas.** When the schema is a virtual schema (Databricks, Snowflake

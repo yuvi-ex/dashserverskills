@@ -7,7 +7,7 @@ deploy_dashboard.py pushes it into each app workspace on every deploy.
 
 WHAT A BOARD GETS FROM HERE
   * The page: brand bar (logo, live pill, Refresh, Share), title + pitch, source
-    chips, filter row, mono caption, navy HEADLINE card with sparkline and
+    chips, filter row, mono caption, white HEADLINE card with sparkline and
     "Recommended move", KPI strip, Insights | Action plan, 2x2 charts, tables,
     "What this data cannot tell you", footer.          -> page(...)
   * Units. Every amount goes through money(); every rate through pct(); counts
@@ -219,20 +219,20 @@ def stacked(fig, x, parts, total_text, horizontal=False, amount=True):
 
 
 def spark(xs, ys, label_fn=None):
-    """The headline's sparkline: green line on the navy card, latest value marked."""
+    """The headline's sparkline: navy line on the white headline card, latest marked."""
     label_fn = label_fn or money_short
     fig = go.Figure()
     if ys:
         fig.add_trace(go.Scatter(
-            x=xs, y=ys, mode="lines", line={"color": EXA_GREEN, "width": 2.5,
+            x=xs, y=ys, mode="lines", line={"color": EXA_NAVY, "width": 2.5,
                                             "shape": "spline"},
-            fill="tozeroy", fillcolor="rgba(95,195,59,0.16)",
+            fill="tozeroy", fillcolor="rgba(0,46,64,0.06)",
             hovertemplate="%{x}: " + currency() + "%{y:,.0f}<extra></extra>"))
         fig.add_trace(go.Scatter(x=[xs[-1]], y=[ys[-1]], mode="markers+text",
                                  marker={"size": 9, "color": EXA_GREEN,
-                                         "line": {"width": 3, "color": EXA_NAVY}},
+                                         "line": {"width": 3, "color": "#FFFFFF"}},
                                  text=[label_fn(ys[-1])], textposition="top left",
-                                 textfont={"size": 13, "color": "#FFFFFF", "family": FONT},
+                                 textfont={"size": 13, "color": INK, "family": FONT},
                                  hoverinfo="skip"))
     fig.update_layout(height=190, margin={"l": 0, "r": 6, "t": 24, "b": 0},
                       paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
@@ -317,8 +317,40 @@ def kpi_strip(tiles):
     return out
 
 
-def hero(eyebrow, big, label, sub, move=None, spark_title="", spark_fig=None):
-    """The navy headline card: ONE number a room can read from the back."""
+def glance(items):
+    """The headline card's right side: 3-5 facts, each a label, a value, a short
+    note and an optional 0-100 bar. Replaced the sparkline 2026-12-18 (user did not
+    like it; the trend is already a chart further down).
+    items: [{"label", "value", "note", "pct" (0-100 or None), "tone" good/bad/None}]"""
+    rows = []
+    for it in items:
+        pct = it.get("pct")
+        tone = it.get("tone") or ""
+        rows.append(html.Div([
+            html.Div([html.Span(it["label"], className="g-lbl"),
+                      html.Span(it["value"], className="g-val " + tone)],
+                     className="g-top"),
+            html.Div(html.Div(className="g-fill " + tone,
+                              style={"width": f"{max(2, min(100, pct)):.1f}%"}),
+                     className="g-bar") if pct is not None else None,
+            html.Div(it.get("note") or "", className="g-note"),
+        ], className="g-row"))
+    return html.Div(rows, className="glance")
+
+
+def hero(eyebrow, big, label, sub, move=None, spark_title="", spark_fig=None,
+         side_title="", side=None):
+    """The headline card: ONE number a room can read from the back. Right side:
+    `side` (a glance(...) list of facts) preferred; spark_fig kept for old boards."""
+    if side is not None:
+        right = html.Div([html.Div(side_title, className="eyebrow"), glance(side)])
+        return [html.Div([
+            html.Div(eyebrow, className="eyebrow"),
+            html.Div(big, className="big"),
+            html.Div(label, className="big-label"),
+            html.Div(sub, className="big-sub"),
+            html.Div([html.B("Recommended move"), move], className="move") if move else None,
+        ]), right]
     return [
         html.Div([
             html.Div(eyebrow, className="eyebrow"),
@@ -571,20 +603,34 @@ html, body { background: #F3F6F8; margin: 0; }
 
 /* ---- headline ------------------------------------------------------------- */
 .hero { display: grid; grid-template-columns: minmax(280px, 1.1fr) minmax(280px, 1fr);
-  gap: 32px; margin-top: 20px; padding: 26px 28px; }
-.hero.glass { border: 0; color: #fff; position: relative; overflow: hidden;
-  background: radial-gradient(600px 300px at 100% 0%, rgba(95,195,59,.22), transparent 70%),
-              linear-gradient(135deg, #002E40 0%, #013B52 60%, #00475F 100%);
-  box-shadow: 0 18px 40px -24px rgba(0,46,64,.55); }
-.eyebrow { font-size: 11.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.62); }
-.big { font-size: 60px; font-weight: 800; letter-spacing: -0.04em; line-height: 1;
-  margin: 14px 0 8px; color: #FFFFFF; font-variant-numeric: tabular-nums; }
-.big-label { font-size: 16px; font-weight: 500; color: rgba(255,255,255,.92); }
-.big-sub { font-size: 13px; color: rgba(255,255,255,.66); margin-top: 8px; line-height: 1.6; }
-.move { margin-top: 20px; padding: 14px 16px; border-radius: 10px; background: rgba(255,255,255,.07);
-  border: 1px solid rgba(255,255,255,.12); font-size: 13.5px; line-height: 1.6; color: rgba(255,255,255,.9); }
-.move { border-left: 3px solid var(--green); }
-.move b { color: var(--green); font-weight: 600; display: block; font-size: 12px; margin-bottom: 2px; }
+  gap: 32px; margin-top: 20px; padding: 24px 26px; }
+/* 2026-12-17: the headline is a WHITE card like every other section (user: the navy
+   block "looks odd man out comparing other sections"). One green accent on top. */
+.hero.glass { position: relative; overflow: hidden; border-top: 3px solid var(--green); }
+.eyebrow { font-size: 11.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  color: #4A5C67; }
+.big { font-size: 56px; font-weight: 800; letter-spacing: -0.04em; line-height: 1;
+  margin: 14px 0 8px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.big-label { font-size: 16px; font-weight: 600; color: var(--ink); }
+.big-sub { font-size: 13px; color: #3F5562; margin-top: 8px; line-height: 1.6; }
+.move { margin-top: 18px; padding: 12px 16px; border-radius: 10px; background: #EEF8E9;
+  border: 1px solid #D5EEC9; border-left: 3px solid var(--green); font-size: 13.5px;
+  line-height: 1.6; color: var(--ink); }
+.move b { color: #3E8722; font-weight: 700; display: block; font-size: 12px; margin-bottom: 2px; }
+
+.glance { margin-top: 14px; display: grid; gap: 14px; }
+.g-row { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.g-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.g-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.g-lbl { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.g-val { font-size: 15px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums;
+  white-space: nowrap; }
+.g-val.good { color: #3E8722; } .g-val.bad { color: #B42318; }
+.g-bar { height: 6px; border-radius: 999px; background: #EEF3F5; margin-top: 7px; overflow: hidden; }
+.g-fill { height: 100%; border-radius: 999px; background: var(--ink); }
+.g-fill.good { background: var(--green); } .g-fill.bad { background: #D9534F; }
+.g-note { font-size: 12px; color: #4A5C67; margin-top: 5px;
+  font-family: "JetBrains Mono", ui-monospace, monospace; }
 
 /* ---- KPI strip: one card, hairline dividers -------------------------------- */
 .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 16px;

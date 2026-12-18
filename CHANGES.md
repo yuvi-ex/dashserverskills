@@ -1,3 +1,18 @@
+# 2026-12-18: "At a glance" replaces the headline sparkline
+
+- The headline card's right side is now a short list of facts with share bars
+  (`exa_board.glance`): best and weakest period, latest against the average, the
+  largest group's share, the top-10 share. The sparkline repeated the trend chart
+  further down and said nothing on its own.
+
+# 2026-12-17 (later): white headline, Ask opt-in, honest "vs prior"
+
+- The headline card is white like every other section (navy stood out as the odd
+  one), with a green top accent, a navy sparkline and a light-green recommended move.
+- The Ask-the-data panel is off by default; `--ask` puts it back.
+- "vs prior" is shown only when the data covers the whole prior window (new
+  `PRIOR_FULL` column in kpi.sql). One year of data printed "+12466.7% vs prior".
+
 # 2026-12-17: the Exasol house look, honest currency, federated cache
 
 - **New look for every generated dashboard** (`assets/exa_board.py`, copied into

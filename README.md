@@ -34,7 +34,7 @@ Ready -- ask a question in the dashboard chat panel.
 ## What you get
 
 A single dashboard page in the Exasol house look (navy + one green accent, the Exasol
-logo, a headline card with a sparkline and the recommended move) with:
+logo, a white headline card with an "At a glance" fact list and the recommended move) with:
 
 - **KPI tiles** showing period-over-period movement
 - **Insights** — what moved and what to do about it, pulled straight from queries, not generated text
@@ -42,7 +42,7 @@ logo, a headline card with a sparkline and the recommended move) with:
 - **Honest units** — a currency symbol only when the data records one; otherwise a note says so
 - **Charts** chosen based on what the data supports
 - **A worklist** of individual rows, when relevant
-- **Ask the data** — a text-to-SQL chat panel
+- **Ask the data** — an optional text-to-SQL panel (`--ask`; off by default)
 - **Share → Download PDF**
 
 ---

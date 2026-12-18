@@ -263,9 +263,14 @@ def sql_kpi(m: Model) -> str:
     parts = [f"-- Headline totals for the current window and the one before it.",
              "-- Aggregations follow each measure's additivity class; nothing here sums a rate."]
     if m.time:
-        parts.append(f"WITH bounds AS (SELECT MAX({m.expr(m.time)}) AS D "
-                     f"FROM {m.from_clause([m.time])})")
-        sel = ["  (SELECT CAST(D AS VARCHAR(32)) FROM bounds) AS ASOF"]
+        parts.append(f"WITH bounds AS (SELECT MAX({m.expr(m.time)}) AS D, "
+                     f"MIN({m.expr(m.time)}) AS D0 FROM {m.from_clause([m.time])})")
+        # PRIOR_FULL = 1 only when the data reaches back over the WHOLE prior window
+        # (a month of slack). A year of data has a "prior year" of a few days, and
+        # comparing against it printed "+12466.7% vs prior".
+        sel = ["  (SELECT CAST(D AS VARCHAR(32)) FROM bounds) AS ASOF",
+               "  (SELECT CASE WHEN D0 <= ADD_MONTHS(D, -23) THEN 1 ELSE 0 END "
+               "FROM bounds) AS PRIOR_FULL"]
         for i, meas in enumerate(m.measures):
             e = m.expr(meas)
             sel.append(f"  SUM(CASE WHEN {m.expr(m.time)} > ADD_MONTHS(b.D, -12) "
@@ -709,6 +714,8 @@ EB.set_currency(CURRENCY, note=$unit_note_r)
 # Seconds each query result is kept per filter combination. Non-zero when a table
 # sits behind a virtual schema (~6 s per Databricks/Snowflake round trip).
 CACHE_SECONDS = $cache_seconds
+# The Ask-the-data panel is opt-in (--ask): off unless the builder asked for it.
+ASK_PANEL = $ask_panel
 PERSONA = $persona_r
 SOURCE_PLATFORM = $platform_r
 MODEL_READY = bool(_LLM.read_key()[0])
@@ -953,6 +960,60 @@ def _legacy_build_insights(kpi, trend, comp):
     if not out:
         out.append(("Nothing outside normal range this period.", "info"))
     return out
+
+
+def _period_label(value):
+    text = str(value or "")[:10]
+    try:
+        d = __import__("datetime").date.fromisoformat(text)
+    except ValueError:
+        return text or "—"
+    return d.strftime("%b %Y") if d.day == 1 else d.strftime("%d %b %Y")
+
+
+def glance_facts(h_name, trend, comp, conc):
+    \"\"\"The headline card's right side: short facts, each read from a query that
+    already ran. Best / weakest period, latest against the average, the largest
+    group's share, the top-10 share. Facts whose data is missing are left out.\"\"\"
+    facts = []
+    series_i = SERIES_MEASURES.index(h_name) if h_name in SERIES_MEASURES else None
+    rows = trend if (trend and not has_error(trend) and series_i is not None) else []
+    vals = [(r.get("PERIOD"), _f(r.get(f"M{series_i}"))) for r in rows] if rows else []
+    if len(vals) >= 3:
+        best = max(vals, key=lambda x: x[1]); worst = min(vals, key=lambda x: x[1])
+        avg = sum(v for _p, v in vals) / len(vals); last = vals[-1]
+        top = best[1] or 1
+        facts.append({"label": "Best period", "value": fmt(best[1], h_name),
+                      "note": _period_label(best[0]), "pct": 100, "tone": "good"})
+        facts.append({"label": "Weakest period", "value": fmt(worst[1], h_name),
+                      "note": f"{_period_label(worst[0])} · {(worst[1] / top - 1) * 100:+.0f}% vs best",
+                      "pct": worst[1] / top * 100, "tone": "bad"})
+        change = (last[1] / avg - 1) * 100 if avg else 0
+        facts.append({"label": "Latest period", "value": fmt(last[1], h_name),
+                      "note": f"{_period_label(last[0])} · {change:+.0f}% vs the "
+                              f"{len(vals)}-period average ({fmt(avg, h_name)})",
+                      "pct": last[1] / top * 100,
+                      "tone": "good" if change >= 0 else "bad"})
+    if comp and not has_error(comp) and DIMS:
+        total = sum(_f(r.get("M0")) for r in comp)
+        if total:
+            lead = comp[0]
+            share = _f(lead.get("M0")) / total * 100
+            facts.append({"label": f"Largest {pretty(DIMS[0]).lower()}",
+                          "value": f"{share:.0f}%",
+                          "note": f"{pretty(lead.get('SLICE'))} · {fmt(_f(lead.get('M0')), SERIES_MEASURES[0] if SERIES_MEASURES else None)}"
+                                  f" of {len(comp)} groups",
+                          "pct": share})
+    if conc and not has_error(conc):
+        values = sorted((_f(r.get("SHARE_VALUE")) for r in conc), reverse=True)
+        total = sum(values)
+        if total and len(values) >= 20:
+            top10 = sum(values[:10]) / total * 100
+            facts.append({"label": f"Top 10 {ENTITY_NOUN}", "value": f"{top10:.1f}%",
+                          "note": f"of the total, across {len(values):,} {ENTITY_NOUN}",
+                          "pct": top10})
+    return facts[:5] or [{"label": "Not enough history", "value": "—",
+                          "note": "fewer than three periods to compare", "pct": None}]
 
 
 def make_figures(kpi, trend, comp, conc, headline_measure):
@@ -1765,7 +1826,7 @@ def create_dash_app(server, url_base_pathname, metadata):
                f"computed live",
         insights_sub="What moved, what it means, and what to do about it. Every figure "
                      "is read from a query — nothing here is generated prose.",
-        ask=ask)
+        ask=ask if ASK_PANEL else None)
 
     if FILTERS:
         @app.callback([Output(f"filter-{i}", "options") for i in range(len(FILTERS))],
@@ -1830,6 +1891,10 @@ def create_dash_app(server, url_base_pathname, metadata):
         caption = ((f"As of {str(asof)[:10]}, last 12 months  ·  " if asof else "") +
                    f"{int(_f(kpi.get('ROWS_N'))):,} rows  ·  {scope}")
 
+        if str(kpi.get("PRIOR_FULL", "1")).split(".")[0] == "0":
+            for key in list(kpi):
+                if key.endswith("_PRI"):
+                    kpi[key] = None     # no full prior window: compare with nothing
         tiles = []
         period = window_label(kpi.get("ASOF"))
         for i, name in enumerate(MEASURES):
@@ -1862,17 +1927,12 @@ def create_dash_app(server, url_base_pathname, metadata):
             h_change = ((h_cur / h_pri - 1) * 100) if h_pri else None
             sub = (f"{'Up' if h_change >= 0 else 'Down'} {abs(h_change):.1f}% on the "
                    f"prior period ({fmt(h_pri, h_name)})" if h_change is not None
-                   else "No prior period to compare with")
-            t_rows = trend if (trend and not has_error(trend)) else []
-            spark_y = [_f(r.get(f"M{SERIES_MEASURES.index(h_name)}"))
-                       for r in t_rows] if h_name in SERIES_MEASURES else []
+                   else "The data does not cover a full prior period, so there is "
+                        "no like-for-like comparison.")
             hero = EB.hero(f"{PERSONA} · the headline", fmt(h_cur, h_name),
                            pretty(h_name) + (f" · {period}" if period else ""), sub,
-                           move=EB.lead_move(findings),
-                           spark_title=f"{pretty(h_name)} by period" if spark_y else "",
-                           spark_fig=EB.spark([r.get("PERIOD") for r in t_rows], spark_y,
-                                              label_fn=lambda v: fmt(v, h_name))
-                           if spark_y else None)
+                           move=EB.lead_move(findings), side_title="At a glance",
+                           side=glance_facts(h_name, trend, comp, conc))
         else:
             hero = [html.Div("No additive measure to headline.", className="big-label")]
         badge = (f"Live on Exasol · {int(_f(kpi.get('ROWS_N'))):,} rows · "
@@ -1962,6 +2022,9 @@ def create_dash_app(server, url_base_pathname, metadata):
         _SNAPSHOT[mount] = page
         link = html.A("Open shareable link \u2197", href=snapshot_path, target="_blank")
         return dict(content=page, filename="$name-report.html"), link
+
+    if not ASK_PANEL:
+        return app
 
     @app.callback(Output("q-out", "children"), Input("q-run", "n_clicks"),
                   Input("q-input", "value"), State("q-input", "value"),
@@ -2070,6 +2133,8 @@ def main() -> None:
     ap.add_argument("--cache-minutes", type=float, default=None,
                     help="keep query results this long per filter combination; "
                          "default 10 for a virtual schema, else 0")
+    ap.add_argument("--ask", action="store_true",
+                    help="include the Ask-the-data panel (off by default)")
     args = ap.parse_args()
 
     card = json.load(open(args.card, encoding="utf-8")); card = card[0] if isinstance(card, list) else card
@@ -2117,7 +2182,7 @@ def main() -> None:
           f" · cache {cache_minutes:g} min per filter combination")
     app_py = APP_TEMPLATE.substitute(
         currency_r=repr(currency), unit_note_r=repr(unit_note),
-        cache_seconds=repr(int(cache_minutes * 60)),
+        cache_seconds=repr(int(cache_minutes * 60)), ask_panel=repr(bool(args.ask)),
         platform_r=repr(platform or "Exasol"),
         title=args.title, title_r=repr(args.title),
         schema=m.schema, schema_r=repr(m.schema), table_r=repr(m.fact["name"]),
@@ -2207,7 +2272,7 @@ def main() -> None:
     key_file = os.path.join(os.environ.get("EXAKIT_HOME",
                             os.path.join(os.path.expanduser("~"), ".exasol-starter-kit")),
                             "credentials", "anthropic_api_key")
-    if not (os.environ.get("ANTHROPIC_API_KEY") or os.path.exists(key_file)):
+    if args.ask and not (os.environ.get("ANTHROPIC_API_KEY") or os.path.exists(key_file)):
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         print()
         print("  No model key is configured, so this dashboard's Ask-the-data panel")
